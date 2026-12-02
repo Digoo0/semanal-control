@@ -45,6 +45,13 @@ export function distribute(total, count) {
   const base = Math.floor(total / count), rest = total % count;
   return Array.from({length: count}, (_, i) => base + (i < rest ? 1 : 0));
 }
+export const MAX_CATEGORY_LENGTH = 40, MAX_CATEGORIES = 50;
+export const DEFAULT_CATEGORIES = Object.freeze({expense:['Alimentação', 'Transporte', 'Casa', 'Lazer', 'Saúde', 'Outros'], income:['Salário', 'Outros']});
+// Categorias da conta; contas antigas (sem o campo) usam as padrão.
+export function categoriesOf(state) {
+  return {expense:[...(state.categories?.expense ?? DEFAULT_CATEGORIES.expense)], income:[...(state.categories?.income ?? DEFAULT_CATEGORIES.income)]};
+}
+export const sameCategory = (a, b) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR');
 export function newState(today = dateKey()) {
   return {version: 1, startedOn: today, initialBalance: 0, transactions: [], paydayOverrides: {}, initialized: false};
 }
@@ -58,11 +65,21 @@ export function validateState(state, today = dateKey()) {
   for (const t of state.transactions) {
     if (typeof t.id !== 'string' || !t.id || ids.has(t.id)) throw new Error('Identificador inválido.');
     ids.add(t.id); parseDate(t.date);
-    if (t.date < state.startedOn || t.date > addDays(today, MAX_SCHEDULE_DAYS) || !['income', 'expense'].includes(t.type) || !Number.isSafeInteger(t.amount) || t.amount <= 0 || t.amount > MAX_CENTS || typeof t.description !== 'string' || !t.description.trim() || t.description.length > 100 || !['Alimentação', 'Transporte', 'Casa', 'Lazer', 'Saúde', 'Salário', 'Outros'].includes(t.category)) throw new Error('Lançamento inválido.');
+    if (t.date < state.startedOn || t.date > addDays(today, MAX_SCHEDULE_DAYS) || !['income', 'expense'].includes(t.type) || !Number.isSafeInteger(t.amount) || t.amount <= 0 || t.amount > MAX_CENTS || typeof t.description !== 'string' || !t.description.trim() || t.description.length > 100 || typeof t.category !== 'string' || !t.category.trim() || t.category.length > MAX_CATEGORY_LENGTH) throw new Error('Lançamento inválido.');
     if (t.fixed !== undefined && (t.fixed !== true || t.type !== 'expense')) throw new Error('Gasto fixo inválido.');
     if (t.reservedFrom !== undefined) {
       parseDate(t.reservedFrom);
       if (t.type !== 'expense' || t.reservedFrom < state.startedOn || t.reservedFrom >= t.date) throw new Error('Reserva inválida.');
+    }
+  }
+  if (state.categories !== undefined) {
+    if (!state.categories || typeof state.categories !== 'object' || Array.isArray(state.categories)) throw new Error('Categorias inválidas.');
+    for (const type of ['expense', 'income']) {
+      const list = state.categories[type];
+      if (!Array.isArray(list) || !list.length || list.length > MAX_CATEGORIES) throw new Error('Categorias inválidas.');
+      list.forEach((name, i) => {
+        if (typeof name !== 'string' || !name.trim() || name !== name.trim() || name.length > MAX_CATEGORY_LENGTH || list.findIndex(other => sameCategory(other, name)) !== i) throw new Error('Categorias inválidas.');
+      });
     }
   }
   if (!state.paydayOverrides || typeof state.paydayOverrides !== 'object' || Array.isArray(state.paydayOverrides)) throw new Error('Recebimento inválido.');

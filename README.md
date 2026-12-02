@@ -32,6 +32,14 @@ Há também um teste de interface opcional em `tests/browser-smoke.mjs`: requer 
 - A área de previsão mostra as próximas oito semanas ou seis meses, a partir do saldo de hoje, somando apenas os lançamentos futuros agendados. Salários e outras movimentações não registradas não são estimados. Edições e exclusões recalculam o histórico e a previsão.
 - Os totais de entradas e saídas são do mês civil atual; o saldo disponível inclui todo o histórico.
 
+## Lançamentos, painel e categorias
+
+- A página de lançamentos (`#lancamentos`) filtra por período (mês, ano, tudo ou datas), busca, tipo, categorias, situação (realizado/agendado), gastos fixos e faixa de valor, com ordenação por data ou valor. O resumo do período compara os gastos com o período anterior. A lista filtrada pode ser exportada em CSV.
+- **Painel**: indicadores (maior gasto, gasto médio, renda comprometida, agendados), gráfico de ganhos e gastos agrupado conforme o período e ritmo de gastos acumulado comparado ao período anterior (modos mês e ano).
+- **Análise**: rankings por categoria, por descrição e maiores lançamentos, além dos gastos por dia da semana.
+- As categorias de gasto e de ganho são editáveis em Ajustes → Categorias: adicionar, renomear (atualiza os lançamentos), reordenar e excluir (os lançamentos são movidos para outra categoria). Contas sem categorias personalizadas usam as padrão.
+- Ajustes → "Apagar tudo e começar do zero" baixa um backup e reinicia o planejamento da conta.
+
 ## Login, dados e backup
 
 A URL inicial abre o login. Quem já tem uma sessão válida nesta aba entra diretamente no painel depois que os dados são carregados. Sem autenticação, ou se não for possível carregar o planejamento, o painel permanece oculto. Sair da conta limpa os dados da interface e volta ao login.

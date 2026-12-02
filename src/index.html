@@ -41,8 +41,8 @@
       <p id="reservation-warning" class="warning" role="status" hidden></p>    </section>
 
     <section class="month" aria-label="Este mês">
-      <div><span>Ganhos em <b class="current-month"></b></span><strong class="pos" id="month-income">R$ 0,00</strong></div>
-      <div><span>Gastos em <b class="current-month"></b></span><strong class="neg" id="month-expense">R$ 0,00</strong></div>
+      <button type="button" data-open-type="income"><span>Ganhos em <b class="current-month"></b></span><strong class="pos" id="month-income">R$ 0,00</strong></button>
+      <button type="button" data-open-type="expense"><span>Gastos em <b class="current-month"></b></span><strong class="neg" id="month-expense">R$ 0,00</strong></button>
     </section>
 
     <section class="block" aria-labelledby="weeks-title">
@@ -61,15 +61,70 @@
       <header class="page-head">
         <a class="icon-button back" href="#" id="back-button" aria-label="Voltar"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
         <h1>Lançamentos</h1>
+        <button class="icon-button head-action" id="export-csv" aria-label="Exportar lista filtrada em CSV" title="Exportar CSV"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
       </header>
+
+      <div class="period-bar">
+        <div class="seg wide" role="group" aria-label="Período"><button data-mode="month" class="selected">Mês</button><button data-mode="year">Ano</button><button data-mode="all">Tudo</button><button data-mode="custom">Datas</button></div>
+        <div class="stepper" id="period-stepper"><button class="icon-button" id="period-prev" aria-label="Período anterior"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><strong id="period-label" aria-live="polite"></strong><button class="icon-button" id="period-next" aria-label="Próximo período"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
+        <div class="two custom-range" id="custom-range" hidden><label>De<input type="date" id="range-from"></label><label>Até<input type="date" id="range-to"></label></div>
+      </div>
+
+      <section class="summary" aria-label="Resumo do período">
+        <div class="summary-grid">
+          <div><span>Ganhos</span><strong class="pos" id="sum-income">R$ 0,00</strong></div>
+          <div><span>Gastos</span><strong class="neg" id="sum-expense">R$ 0,00</strong></div>
+          <div><span>Resultado</span><strong id="sum-net">R$ 0,00</strong></div>
+        </div>
+        <p class="summary-notes" id="summary-notes"></p>
+      </section>
+
       <div class="tools">
         <label class="search"><span class="sr-only">Buscar</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg><input id="search" type="search" placeholder="Buscar descrição ou categoria" autocomplete="off" enterkeyhint="search"></label>
-        <div class="seg wide" role="group" aria-label="Filtrar"><button class="selected" data-filter="all">Todos</button><button data-filter="expense">Gastos</button><button data-filter="income">Ganhos</button></div>
+        <div class="filter-row">
+          <div class="seg wide" role="group" aria-label="Tipo"><button class="selected" data-filter="all">Todos</button><button data-filter="expense">Gastos</button><button data-filter="income">Ganhos</button></div>
+          <button class="filter-button" id="filters-button" type="button"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Filtros<span class="badge" id="filters-count" hidden></span></button>
+        </div>
+        <div class="chips" id="category-chips" role="group" aria-label="Categorias"></div>
       </div>
+
+      <div class="seg wide view-tabs" role="tablist" aria-label="Visualização"><button role="tab" data-tab="list" class="selected" aria-selected="true">Lista</button><button role="tab" data-tab="dashboard" aria-selected="false">Painel</button><button role="tab" data-tab="analysis" aria-selected="false">Análise</button></div>
       <p class="result-sum" id="result-sum" aria-live="polite"></p>
-      <div id="transaction-rows" class="history"></div>
-      <p id="empty-state" class="empty" hidden></p>
-      <button class="button full more" id="show-more" hidden>Ver mais</button>
+
+      <div id="list-panel">
+        <div id="transaction-rows" class="history"></div>
+        <p id="empty-state" class="empty" hidden></p>
+        <button class="button full more" id="show-more" hidden>Ver mais</button>
+      </div>
+
+      <div id="dashboard-panel" hidden>
+        <div id="dashboard-content">
+          <div class="kpis" id="kpis"></div>
+          <section class="block chart-card" id="flow-card">
+            <div class="chart-head"><div><h2>Ganhos e gastos</h2><p class="block-hint" id="flow-sub"></p></div><div class="legend" id="flow-legend"><span><i class="swatch income"></i>Ganhos</span><span><i class="swatch expense"></i>Gastos</span></div></div>
+            <div class="chart" id="flow-chart"></div>
+            <details class="chart-data"><summary>Ver em tabela</summary><table id="flow-table"></table></details>
+            <div class="chart-tip" role="status" hidden></div>
+          </section>
+          <section class="block chart-card" id="pace-card">
+            <div class="chart-head"><div><h2 id="pace-title">Ritmo de gastos</h2><p class="block-hint" id="pace-sub"></p></div><div class="legend"><span><i class="line-key now"></i><b id="pace-legend-now"></b></span><span><i class="line-key before"></i><b id="pace-legend-before"></b></span></div></div>
+            <div class="chart" id="pace-chart"></div>
+            <p class="pace-note" id="pace-note"></p>
+            <div class="chart-tip" role="status" hidden></div>
+          </section>
+        </div>
+        <p id="dashboard-empty" class="empty" hidden></p>
+      </div>
+
+      <div id="analysis-panel" hidden>
+        <div id="analysis-content">
+          <section class="block"><h2 id="rank-category-title">Gastos por categoria</h2><p class="block-hint">Toque em uma categoria para filtrar.</p><ol class="ranking" id="rank-category"></ol></section>
+          <section class="block"><h2 id="rank-description-title">Onde você mais gasta</h2><p class="block-hint">Agrupado pela descrição. Toque para buscar.</p><ol class="ranking" id="rank-description"></ol></section>
+          <section class="block"><h2 id="rank-top-title">Maiores gastos</h2><ul class="entries" id="rank-top"></ul></section>
+          <section class="block"><h2 id="rank-weekday-title">Gastos por dia da semana</h2><ol class="ranking" id="rank-weekday"></ol></section>
+        </div>
+        <p id="analysis-empty" class="empty" hidden></p>
+      </div>
     </div>
 
     <nav class="actions" aria-label="Adicionar">
@@ -84,7 +139,7 @@
     <div class="seg type" role="radiogroup" aria-label="Tipo"><label><input type="radio" name="type" value="expense" checked><span>Gasto</span></label><label><input type="radio" name="type" value="income"><span>Ganho</span></label></div>
     <label class="amount-field"><span class="sr-only">Valor</span><span class="currency" aria-hidden="true">R$</span><input name="amount" type="text" inputmode="numeric" placeholder="0,00" required maxlength="18" autocomplete="off" aria-label="Valor em reais"></label>
     <label>Descrição<input name="description" placeholder="Ex.: Mercado" maxlength="100" required autocomplete="off"></label>
-    <div class="two"><label>Categoria<select name="category"><option>Alimentação</option><option>Transporte</option><option>Casa</option><option>Lazer</option><option>Saúde</option><option>Salário</option><option>Outros</option></select></label><label>Data<input type="date" name="date" required></label></div>
+    <div class="two"><label>Categoria<select name="category"></select></label><label>Data<input type="date" name="date" required></label></div>
     <label class="switch" id="fixed-field"><input type="checkbox" name="fixed" role="switch"><span class="switch-text"><strong>Gasto fixo</strong><small>Aluguel, fatura… divide igualmente entre as semanas até o recebimento, em vez de sair só desta semana.</small></span><span class="switch-ui" aria-hidden="true"></span></label>
     <p id="transaction-date-hint" class="hint"></p>
     <button class="button primary full" type="submit">Salvar</button>
@@ -100,11 +155,48 @@
     <p class="hint">O que sobra é dividido igualmente entre as semanas até essa data.</p>
     <button class="button primary full" type="submit">Salvar ajustes</button>
     <p class="form-error" role="alert"></p>
+    <button class="settings-link" type="button" id="categories-button"><span><strong>Categorias</strong><small id="categories-summary"></small></span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     <div class="settings-more">
       <span class="muted small" id="account-label"></span>
       <div class="row-links"><button class="link" type="button" id="export-button">Exportar backup</button><label class="link">Importar backup<input type="file" id="import-input" accept="application/json,.json" hidden></label></div>
       <button class="button full" type="button" id="logout-button">Sair da conta</button>
+      <button class="button danger full" type="button" id="wipe-button">Apagar tudo e começar do zero</button>
     </div>
+  </form></dialog>
+
+  <dialog id="categories-dialog" class="sheet"><div>
+    <div class="sheet-head"><h2>Categorias</h2><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
+    <div class="seg wide" role="tablist" aria-label="Tipo de categoria"><button role="tab" data-cat-type="expense" class="selected" aria-selected="true">Gastos</button><button role="tab" data-cat-type="income" aria-selected="false">Ganhos</button></div>
+    <p class="hint cat-hint">Toque em uma categoria para renomear ou excluir. Use as setas para mudar a ordem em que aparecem.</p>
+    <ul class="cat-list" id="cat-list"></ul>
+    <form id="cat-add-form" class="cat-add"><label class="sr-only" for="cat-add-name">Nova categoria</label><input id="cat-add-name" name="name" placeholder="Nova categoria" maxlength="40" autocomplete="off" required><button class="button primary" type="submit">Adicionar</button></form>
+    <p class="form-error" role="alert" id="cat-error"></p>
+    <button class="link cat-restore" type="button" id="cat-restore">Restaurar categorias padrão</button>
+  </div></dialog>
+
+  <dialog id="category-edit-dialog" class="sheet"><form id="category-edit-form">
+    <div class="sheet-head"><h2 id="cat-edit-title">Editar categoria</h2><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
+    <input type="hidden" name="original">
+    <label>Nome<input name="name" maxlength="40" required autocomplete="off"></label>
+    <p class="hint" id="cat-edit-usage"></p>
+    <button class="button primary full" type="submit">Salvar nome</button>
+    <div class="cat-delete">
+      <label id="cat-move-field">Ao excluir, mover os lançamentos para<select name="moveTo"></select></label>
+      <button class="button danger full" type="button" id="cat-delete">Excluir categoria</button>
+    </div>
+    <p class="form-error" role="alert"></p>
+  </form></dialog>
+
+  <dialog id="filters-dialog" class="sheet"><form id="filters-form">
+    <div class="sheet-head"><h2>Filtros</h2><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
+    <p class="field-label">Situação</p>
+    <div class="seg type" role="radiogroup" aria-label="Situação"><label><input type="radio" name="status" value="all" checked><span>Todos</span></label><label><input type="radio" name="status" value="done"><span>Realizados</span></label><label><input type="radio" name="status" value="scheduled"><span>Agendados</span></label></div>
+    <label class="switch"><input type="checkbox" name="fixedOnly" role="switch"><span class="switch-text"><strong>Somente gastos fixos</strong><small>Aluguel, faturas e outros marcados como fixos.</small></span><span class="switch-ui" aria-hidden="true"></span></label>
+    <div class="two"><label>Valor mínimo (R$)<input name="min" type="text" inputmode="numeric" placeholder="0,00" autocomplete="off"></label><label>Valor máximo (R$)<input name="max" type="text" inputmode="numeric" placeholder="Sem limite" autocomplete="off"></label></div>
+    <label>Ordenar por<select name="sort"><option value="date-desc">Mais recentes primeiro</option><option value="date-asc">Mais antigos primeiro</option><option value="amount-desc">Maior valor</option><option value="amount-asc">Menor valor</option></select></label>
+    <button class="button primary full" type="submit">Aplicar</button>
+    <button class="button danger full" type="button" id="filters-clear">Limpar todos os filtros</button>
+    <p class="form-error" role="alert"></p>
   </form></dialog>
 
   <dialog id="confirm-dialog" class="sheet"><div class="sheet-head"><h2 id="confirm-title">Confirmar</h2></div><p id="confirm-message" class="muted"></p><div class="two"><button class="button" id="confirm-cancel">Cancelar</button><button class="button primary" id="confirm-ok">Confirmar</button></div></dialog>
