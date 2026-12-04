@@ -22,6 +22,8 @@ Há também um teste de interface opcional em `tests/browser-smoke.mjs`: requer 
 - Gastos realizados no ciclo saem do limite da categoria; gastos agendados dentro do ciclo já aparecem como comprometidos.
 - **Sobras e excessos acumulam**: o que sobrou (ou passou) de uma categoria vai para o ciclo seguinte.
 - Ganhos têm um **destino**: "Dividir nas categorias" (padrão para ganhos fora da categoria Salário) aumenta o limite de cada categoria pelas porcentagens; "Tudo para X" vai inteiro para uma categoria; "Não distribuir" (padrão para Salário) não altera os limites, porque o salário já entra pela renda mensal.
+- **Excesso é coberto pelas outras**: se uma categoria passa do limite, o excesso é descontado igualmente das demais no mesmo ciclo (as que zeram param de contribuir).
+- **Só neste ciclo**: no diálogo do orçamento, a chave "Só neste ciclo" grava porcentagens que valem apenas até o próximo recebimento (ex.: um mês sem investir). Depois voltam as de sempre.
 - Mudar a renda ou as porcentagens recalcula todos os ciclos desde o início do orçamento. Renomear ou excluir uma categoria leva junto a porcentagem e o destino dos ganhos.
 - Contas da versão semanal: no primeiro acesso, o app mostra o orçamento e sugere para onde vai cada categoria antiga (Casa e Alimentação → Custos fixos; Transporte, Saúde e Outros → Conforto; Lazer → Prazeres). Ao ativar, um backup JSON é baixado e só a categoria dos gastos muda; saldo, valores e datas ficam iguais. O orçamento começa no ciclo atual. O formato salvo continua `version: 1`, então as regras do Firestore não mudam.
 

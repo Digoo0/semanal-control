@@ -111,3 +111,18 @@ test('redistribuição é igual entre as outras e para nas que zeram', () => {
   assert.deepEqual([...short.values()], [300, -100, -200]);
   assert.deepEqual([...rebalance(new Map([['A', 10], ['B', 0]])).values()], [0, 0]);
 });
+
+test('porcentagens só de um ciclo valem naquele ciclo e depois voltam ao padrão', () => {
+  const state = planned([]);
+  state.budget.cycles = {'2026-12-01':{'Custos fixos':3500, 'Conforto':2500, 'Metas':1500, 'Prazeres':2500, 'Investimentos':0}};
+  validateState(state, '2026-12-04');
+  const dec = budgetStatus(state, '2026-12-04');
+  assert.equal(dec.cycleOnly, true);
+  assert.deepEqual(dec.rows.map(r => r.limit), [87500, 62500, 37500, 62500, 0]);
+  assert.deepEqual(dec.rows.map(r => r.percent), [3500, 2500, 1500, 2500, 0]);
+  const jan = budgetStatus(state, '2027-01-05');
+  assert.equal(jan.cycleOnly, false);
+  assert.deepEqual(jan.rows.map(r => r.allotted), [75000, 50000, 25000, 50000, 50000]);
+  assert.equal(byName(jan).Investimentos.limit, 50000);
+  assert.throws(() => validateState({...state, budget:{...state.budget, cycles:{'2026-12-01':{Metas:20000}}}}, '2026-12-04'), /Orçamento inválido|passam/);
+});

@@ -1,4 +1,4 @@
-import {calculate, budgetStatus, applyBudget, unmappedCategories, prepareReservations, dateKey, parseDate, addDays, nextPayday, newState, validateState, categoriesOf, sameCategory, DEFAULT_CATEGORIES, DEFAULT_PERCENTS, DEFAULT_INCOME, LEGACY_MAPPING, MAX_CATEGORIES, MAX_CATEGORY_LENGTH, MAX_CENTS, MAX_SCHEDULE_DAYS} from './budget.js';
+import {calculate, budgetStatus, cycleOf, applyBudget, unmappedCategories, prepareReservations, dateKey, parseDate, addDays, nextPayday, newState, validateState, categoriesOf, sameCategory, DEFAULT_CATEGORIES, DEFAULT_PERCENTS, DEFAULT_INCOME, LEGACY_MAPPING, MAX_CATEGORIES, MAX_CATEGORY_LENGTH, MAX_CENTS, MAX_SCHEDULE_DAYS} from './budget.js';
 
 const $ = selector => document.querySelector(selector);
 const money = cents => (cents / 100).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
@@ -65,7 +65,7 @@ function render() {
   $('#budget-strip').hidden = Boolean(state.budget);
   $('#buckets-block').hidden = !plan;
   if (plan) {
-    $('#buckets-note').textContent = plan.totalPercent !== 10000 ? `Soma das porcentagens: ${formatPercent(plan.totalPercent)}` : '';
+    $('#buckets-note').textContent = plan.totalPercent !== 10000 ? `Soma das porcentagens: ${formatPercent(plan.totalPercent)}` : plan.cycleOnly ? 'Porcentagens só deste ciclo' : '';
     $('#buckets').innerHTML = plan.rows.map(bucketHtml).join('');
   }
   $('#total-balance').textContent = money(budget.total);
@@ -807,12 +807,16 @@ async function saveCategories(type, list, mapTransactions, moved = {}) {
   if (type === 'expense') {
     next.transactions = next.transactions.map(t => t.allocate && moved[t.allocate] ? {...t, allocate:moved[t.allocate]} : t);
     if (next.budget) {
-      const percents = {};
-      for (const [name, value] of Object.entries(next.budget.percents)) {
-        const target = moved[name] ?? name;
-        if (list.includes(target)) percents[target] = (percents[target] || 0) + value;
-      }
-      next.budget.percents = percents;
+      const remap = source => {
+        const percents = {};
+        for (const [name, value] of Object.entries(source)) {
+          const target = moved[name] ?? name;
+          if (list.includes(target)) percents[target] = (percents[target] || 0) + value;
+        }
+        return percents;
+      };
+      next.budget.percents = remap(next.budget.percents);
+      for (const cycle of Object.keys(next.budget.cycles ?? {})) next.budget.cycles[cycle] = remap(next.budget.cycles[cycle]);
     }
   }
   await commit(next);
@@ -884,7 +888,7 @@ $('#cat-restore').onclick = async () => {
   if (!await askConfirmation('Restaurar categorias padrão?', `As categorias de ${typeWord(catType)} voltam a ser: ${DEFAULT_CATEGORIES[catType].join(', ')}.${resetsBudget ? ' As porcentagens do orçamento também voltam ao padrão.' : ''} Os lançamentos não são alterados.`)) return;
   try {
     await saveCategories(catType, [...DEFAULT_CATEGORIES[catType]]);
-    if (resetsBudget) { const next = structuredClone(state); next.budget.percents = {...DEFAULT_PERCENTS}; await commit(next); }
+    if (resetsBudget) { const next = structuredClone(state); next.budget.percents = {...DEFAULT_PERCENTS}; delete next.budget.cycles; await commit(next); }
     toast('Categorias restauradas.');
   }
   catch (error) { $('#cat-error').textContent = error.message; }
@@ -921,7 +925,11 @@ function updateBudgetTotal() {
 function openBudget() {
   const form = $('#budget-form'), activating = !state.budget;
   const names = activating ? [...DEFAULT_CATEGORIES.expense] : categoriesOf(state).expense;
-  const percents = activating ? DEFAULT_PERCENTS : state.budget.percents;
+  const cycle = cycleOf(dateKey(), state.paydayOverrides), cycleOnly = Boolean(state.budget?.cycles?.[cycle.start]);
+  const percents = activating ? DEFAULT_PERCENTS : cycleOnly ? state.budget.cycles[cycle.start] : state.budget.percents;
+  form.elements.cycleOnly.checked = cycleOnly;
+  $('#cycle-only-field').hidden = activating;
+  $('#cycle-only-hint').textContent = `Vale de ${shortDate(cycle.start)} a ${shortDate(cycle.end)}. Depois voltam as porcentagens de sempre.`;
   form.elements.income.value = formatCents(activating ? DEFAULT_INCOME : state.budget.income);
   $('#budget-title').textContent = activating ? 'Gastos por categoria' : 'Orçamento por categoria';
   $('#budget-intro').textContent = activating
@@ -949,8 +957,11 @@ $('#budget-form').onsubmit = async event => {
     if (!plan.income) throw new Error('Informe sua renda mensal.');
     if (total !== 10000) throw new Error(`A soma das porcentagens precisa dar 100% (está em ${formatPercent(total)}).`);
     if (state.budget) {
-      const next = structuredClone(state); next.budget.income = plan.income; next.budget.percents = plan.percents;
-      await commit(next); $('#budget-dialog').close(); toast('Orçamento salvo.');
+      const next = structuredClone(state), {start} = cycleOf(dateKey(), state.paydayOverrides);
+      next.budget.income = plan.income;
+      if (form.elements.cycleOnly.checked) next.budget.cycles = {...next.budget.cycles, [start]:plan.percents};
+      else { next.budget.percents = plan.percents; if (next.budget.cycles) { delete next.budget.cycles[start]; if (!Object.keys(next.budget.cycles).length) delete next.budget.cycles; } }
+      await commit(next); $('#budget-dialog').close(); toast(form.elements.cycleOnly.checked ? 'Porcentagens salvas só para este ciclo.' : 'Orçamento salvo.');
     } else {
       const next = applyBudget(state, plan);
       if (state.transactions.length) download(state, `semana-antes-do-orcamento-${dateKey()}.json`);

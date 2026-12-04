@@ -93,12 +93,21 @@ export function validateState(state, today = dateKey()) {
     if (!plan || typeof plan !== 'object' || Array.isArray(plan) || !Number.isSafeInteger(plan.income) || plan.income < 0 || plan.income > MAX_CENTS || !plan.percents || typeof plan.percents !== 'object' || Array.isArray(plan.percents)) throw new Error('Orçamento inválido.');
     parseDate(plan.since);
     const names = categoriesOf(state).expense;
-    let sum = 0;
-    for (const [name, value] of Object.entries(plan.percents)) {
-      if (!names.includes(name) || !Number.isSafeInteger(value) || value < 0 || value > 10000) throw new Error('Orçamento inválido.');
-      sum += value;
+    const checkPercents = percents => {
+      if (!percents || typeof percents !== 'object' || Array.isArray(percents)) throw new Error('Orçamento inválido.');
+      let sum = 0;
+      for (const [name, value] of Object.entries(percents)) {
+        if (!names.includes(name) || !Number.isSafeInteger(value) || value < 0 || value > 10000) throw new Error('Orçamento inválido.');
+        sum += value;
+      }
+      if (sum > 10000) throw new Error('As porcentagens do orçamento passam de 100%.');
+    };
+    checkPercents(plan.percents);
+    // Porcentagens que valem só para um ciclo, indexadas pela data de início dele.
+    if (plan.cycles !== undefined) {
+      if (!plan.cycles || typeof plan.cycles !== 'object' || Array.isArray(plan.cycles)) throw new Error('Orçamento inválido.');
+      for (const [cycle, percents] of Object.entries(plan.cycles)) { parseDate(cycle); checkPercents(percents); }
     }
-    if (sum > 10000) throw new Error('As porcentagens do orçamento passam de 100%.');
   }
   if (!state.paydayOverrides || typeof state.paydayOverrides !== 'object' || Array.isArray(state.paydayOverrides)) throw new Error('Recebimento inválido.');
   for (const [month, day] of Object.entries(state.paydayOverrides)) {
@@ -228,9 +237,9 @@ export function budgetStatus(state, today = dateKey()) {
   const first = cycleStartFor(plan.since, overrides), {start, end} = cycleOf(today, overrides);
   const cycles = [];
   for (let cycle = first; cycle <= start; cycle = nextPayday(cycle, overrides)) cycles.push(cycle);
-  const base = allot(plan.income, names, plan.percents);
+  const percentsOf = cycle => plan.cycles?.[cycle] ?? plan.percents;
   const blank = () => ({allotted:0, extra:0, spent:0, scheduled:0});
-  const perCycle = cycles.map(() => new Map(names.map(name => [name, {...blank(), allotted:base.get(name)}])));
+  const perCycle = cycles.map(cycle => { const base = allot(plan.income, names, percentsOf(cycle)); return new Map(names.map(name => [name, {...blank(), allotted:base.get(name)}])); });
   const known = new Set(names);
   const slot = (index, name) => {
     known.add(name);
@@ -243,7 +252,7 @@ export function budgetStatus(state, today = dateKey()) {
     const index = cycles.indexOf(cycleStartFor(t.date, overrides));
     if (index < 0) continue;
     if (t.type === 'income') {
-      const shares = t.allocate === 'split' ? allot(t.amount, names, plan.percents) : new Map([[t.allocate, t.amount]]);
+      const shares = t.allocate === 'split' ? allot(t.amount, names, percentsOf(cycles[index])) : new Map([[t.allocate, t.amount]]);
       for (const [name, value] of shares) if (value) slot(index, name).extra += value;
     } else if (t.date > today) slot(index, t.category).scheduled += t.amount;
     else slot(index, t.category).spent += t.amount;
@@ -260,11 +269,11 @@ export function budgetStatus(state, today = dateKey()) {
       rows = [...known].map(name => {
         const s = perCycle[index].get(name) ?? blank();
         const limit = carry.get(name) + s.allotted + s.extra;
-        return {name, percent:plan.percents[name] || 0, planned:names.includes(name), carried:carry.get(name), ...s, limit, over:Math.max(0, -(balances.get(name))), shared:moves.get(name), remaining:balances.get(name) + moves.get(name)};
+        return {name, percent:percentsOf(start)[name] || 0, planned:names.includes(name), carried:carry.get(name), ...s, limit, over:Math.max(0, -(balances.get(name))), shared:moves.get(name), remaining:balances.get(name) + moves.get(name)};
       }).filter(r => r.planned || r.carried || r.extra || r.spent || r.scheduled || r.shared);
     } else for (const name of known) carry.set(name, balances.get(name) + moves.get(name));
   });
-  return {start, end, since:first, income:plan.income, totalPercent:names.reduce((sum, name) => sum + (plan.percents[name] || 0), 0), rows, available:rows.reduce((sum, r) => sum + r.remaining, 0)};
+  return {start, end, since:first, income:plan.income, cycleOnly:Boolean(plan.cycles?.[start]), totalPercent:names.reduce((sum, name) => sum + (percentsOf(start)[name] || 0), 0), rows, available:rows.reduce((sum, r) => sum + r.remaining, 0)};
 }
 // Categorias de gasto usadas em lançamentos que não existem na nova lista.
 export function unmappedCategories(state, names = DEFAULT_CATEGORIES.expense) {
