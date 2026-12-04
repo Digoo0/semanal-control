@@ -22,7 +22,7 @@ export function nextPayday(today, overrides = {}) {
   const current = paydayForMonth(date.getFullYear(), date.getMonth(), overrides);
   return current > today ? current : paydayForMonth(date.getFullYear(), date.getMonth() + 1, overrides);
 }
-function cycleStartFor(day, overrides = {}) {
+export function cycleStartFor(day, overrides = {}) {
   const date = parseDate(day);
   const current = paydayForMonth(date.getFullYear(), date.getMonth(), overrides);
   return current <= day ? current : paydayForMonth(date.getFullYear(), date.getMonth() - 1, overrides);
@@ -46,7 +46,12 @@ export function distribute(total, count) {
   return Array.from({length: count}, (_, i) => base + (i < rest ? 1 : 0));
 }
 export const MAX_CATEGORY_LENGTH = 40, MAX_CATEGORIES = 50;
-export const DEFAULT_CATEGORIES = Object.freeze({expense:['Alimentação', 'Transporte', 'Casa', 'Lazer', 'Saúde', 'Outros'], income:['Salário', 'Outros']});
+export const DEFAULT_CATEGORIES = Object.freeze({expense:['Custos fixos', 'Conforto', 'Metas', 'Prazeres', 'Investimentos'], income:['Salário', 'Outros']});
+// Porcentagens em centésimos de ponto (3000 = 30%).
+export const DEFAULT_PERCENTS = Object.freeze({'Custos fixos':3000, 'Conforto':2000, 'Metas':1000, 'Prazeres':2000, 'Investimentos':2000});
+export const DEFAULT_INCOME = 250000;
+// Sugestão para levar categorias da versão semanal para o orçamento por categoria.
+export const LEGACY_MAPPING = Object.freeze({'Casa':'Custos fixos', 'Alimentação':'Custos fixos', 'Transporte':'Conforto', 'Saúde':'Conforto', 'Outros':'Conforto', 'Lazer':'Prazeres'});
 // Categorias da conta; contas antigas (sem o campo) usam as padrão.
 export function categoriesOf(state) {
   return {expense:[...(state.categories?.expense ?? DEFAULT_CATEGORIES.expense)], income:[...(state.categories?.income ?? DEFAULT_CATEGORIES.income)]};
@@ -67,6 +72,7 @@ export function validateState(state, today = dateKey()) {
     ids.add(t.id); parseDate(t.date);
     if (t.date < state.startedOn || t.date > addDays(today, MAX_SCHEDULE_DAYS) || !['income', 'expense'].includes(t.type) || !Number.isSafeInteger(t.amount) || t.amount <= 0 || t.amount > MAX_CENTS || typeof t.description !== 'string' || !t.description.trim() || t.description.length > 100 || typeof t.category !== 'string' || !t.category.trim() || t.category.length > MAX_CATEGORY_LENGTH) throw new Error('Lançamento inválido.');
     if (t.fixed !== undefined && (t.fixed !== true || t.type !== 'expense')) throw new Error('Gasto fixo inválido.');
+    if (t.allocate !== undefined && (t.type !== 'income' || typeof t.allocate !== 'string' || !t.allocate.trim() || t.allocate.length > MAX_CATEGORY_LENGTH)) throw new Error('Destino do ganho inválido.');
     if (t.reservedFrom !== undefined) {
       parseDate(t.reservedFrom);
       if (t.type !== 'expense' || t.reservedFrom < state.startedOn || t.reservedFrom >= t.date) throw new Error('Reserva inválida.');
@@ -81,6 +87,18 @@ export function validateState(state, today = dateKey()) {
         if (typeof name !== 'string' || !name.trim() || name !== name.trim() || name.length > MAX_CATEGORY_LENGTH || list.findIndex(other => sameCategory(other, name)) !== i) throw new Error('Categorias inválidas.');
       });
     }
+  }
+  if (state.budget !== undefined) {
+    const plan = state.budget;
+    if (!plan || typeof plan !== 'object' || Array.isArray(plan) || !Number.isSafeInteger(plan.income) || plan.income < 0 || plan.income > MAX_CENTS || !plan.percents || typeof plan.percents !== 'object' || Array.isArray(plan.percents)) throw new Error('Orçamento inválido.');
+    parseDate(plan.since);
+    const names = categoriesOf(state).expense;
+    let sum = 0;
+    for (const [name, value] of Object.entries(plan.percents)) {
+      if (!names.includes(name) || !Number.isSafeInteger(value) || value < 0 || value > 10000) throw new Error('Orçamento inválido.');
+      sum += value;
+    }
+    if (sum > 10000) throw new Error('As porcentagens do orçamento passam de 100%.');
   }
   if (!state.paydayOverrides || typeof state.paydayOverrides !== 'object' || Array.isArray(state.paydayOverrides)) throw new Error('Recebimento inválido.');
   for (const [month, day] of Object.entries(state.paydayOverrides)) {
@@ -161,4 +179,103 @@ export function projectPeriods(state, today = dateKey(), unit = 'weeks', current
     start = next;
   }
   return periods;
+}
+
+// Divide um valor pelas porcentagens das categorias, sem perder centavos.
+export function allot(amount, names, percents) {
+  const share = new Map(names.map(name => [name, Math.floor(amount * (percents[name] || 0) / 10000)]));
+  const total = Math.floor(amount * names.reduce((sum, name) => sum + (percents[name] || 0), 0) / 10000);
+  let rest = total - [...share.values()].reduce((sum, value) => sum + value, 0);
+  for (const name of names) { if (rest <= 0) break; if (percents[name]) { share.set(name, share.get(name) + 1); rest--; } }
+  return share;
+}
+export function cycleOf(day, overrides = {}) {
+  const start = cycleStartFor(day, overrides);
+  return {start, end:addDays(nextPayday(start, overrides), -1)};
+}
+// Excesso de uma categoria é descontado igualmente das outras (as que zeram param de contribuir).
+// Retorna quanto cada categoria recebeu (+) ou cedeu (−). O total é conservado.
+export function rebalance(balances) {
+  const moves = new Map([...balances.keys()].map(name => [name, 0]));
+  let deficit = 0;
+  for (const [name, value] of balances) if (value < 0) { deficit -= value; moves.set(name, -value); }
+  if (!deficit) return moves;
+  let donors = [...balances].filter(([, value]) => value > 0).map(([name, value]) => ({name, value})).sort((a, b) => a.value - b.value);
+  const capacity = donors.reduce((sum, d) => sum + d.value, 0);
+  if (capacity < deficit) {
+    // Não há saldo suficiente: as outras zeram e o que falta continua na primeira categoria negativa.
+    const first = [...balances].find(([, value]) => value < 0)[0];
+    moves.set(first, moves.get(first) - (deficit - capacity));
+    deficit = capacity;
+  }
+  let left = deficit;
+  while (left > 0 && donors.length) {
+    const share = Math.floor(left / donors.length), extra = left % donors.length;
+    const smallest = donors[0];
+    if (smallest.value <= share) { moves.set(smallest.name, -smallest.value); left -= smallest.value; donors = donors.slice(1); continue; }
+    donors.forEach((d, i) => { const take = share + (i < extra ? 1 : 0); moves.set(d.name, -take); });
+    left = 0;
+  }
+  return moves;
+}
+// Orçamento por categoria: cada ciclo de recebimento soma a renda fixa dividida pelas porcentagens,
+// mais os ganhos extras marcados para distribuir. No fim de cada ciclo (e no atual), o excesso de uma
+// categoria é coberto igualmente pelas outras. O que sobra passa para o ciclo seguinte.
+export function budgetStatus(state, today = dateKey()) {
+  const plan = state.budget;
+  if (!plan) return null;
+  const overrides = state.paydayOverrides, names = categoriesOf(state).expense;
+  const first = cycleStartFor(plan.since, overrides), {start, end} = cycleOf(today, overrides);
+  const cycles = [];
+  for (let cycle = first; cycle <= start; cycle = nextPayday(cycle, overrides)) cycles.push(cycle);
+  const base = allot(plan.income, names, plan.percents);
+  const blank = () => ({allotted:0, extra:0, spent:0, scheduled:0});
+  const perCycle = cycles.map(() => new Map(names.map(name => [name, {...blank(), allotted:base.get(name)}])));
+  const known = new Set(names);
+  const slot = (index, name) => {
+    known.add(name);
+    const map = perCycle[index];
+    if (!map.has(name)) map.set(name, blank());
+    return map.get(name);
+  };
+  for (const t of state.transactions) {
+    if (t.date < first || t.date > end || (t.type === 'income' && (!t.allocate || t.date > today))) continue;
+    const index = cycles.indexOf(cycleStartFor(t.date, overrides));
+    if (index < 0) continue;
+    if (t.type === 'income') {
+      const shares = t.allocate === 'split' ? allot(t.amount, names, plan.percents) : new Map([[t.allocate, t.amount]]);
+      for (const [name, value] of shares) if (value) slot(index, name).extra += value;
+    } else if (t.date > today) slot(index, t.category).scheduled += t.amount;
+    else slot(index, t.category).spent += t.amount;
+  }
+  const carry = new Map([...known].map(name => [name, 0]));
+  let rows = [];
+  cycles.forEach((cycle, index) => {
+    const balances = new Map([...known].map(name => {
+      const s = perCycle[index].get(name) ?? blank();
+      return [name, carry.get(name) + s.allotted + s.extra - s.spent - s.scheduled];
+    }));
+    const moves = rebalance(balances);
+    if (index === cycles.length - 1) {
+      rows = [...known].map(name => {
+        const s = perCycle[index].get(name) ?? blank();
+        const limit = carry.get(name) + s.allotted + s.extra;
+        return {name, percent:plan.percents[name] || 0, planned:names.includes(name), carried:carry.get(name), ...s, limit, over:Math.max(0, -(balances.get(name))), shared:moves.get(name), remaining:balances.get(name) + moves.get(name)};
+      }).filter(r => r.planned || r.carried || r.extra || r.spent || r.scheduled || r.shared);
+    } else for (const name of known) carry.set(name, balances.get(name) + moves.get(name));
+  });
+  return {start, end, since:first, income:plan.income, totalPercent:names.reduce((sum, name) => sum + (plan.percents[name] || 0), 0), rows, available:rows.reduce((sum, r) => sum + r.remaining, 0)};
+}
+// Categorias de gasto usadas em lançamentos que não existem na nova lista.
+export function unmappedCategories(state, names = DEFAULT_CATEGORIES.expense) {
+  return [...new Set(state.transactions.filter(t => t.type === 'expense' && !names.includes(t.category)).map(t => t.category))];
+}
+// Ativa o orçamento por categoria: troca as categorias de gasto e move os lançamentos antigos.
+export function applyBudget(state, {income, percents, mapping = {}}, today = dateKey()) {
+  const names = [...DEFAULT_CATEGORIES.expense];
+  const next = structuredClone(state);
+  next.categories = {expense:names, income:categoriesOf(state).income};
+  next.transactions = next.transactions.map(t => t.type === 'expense' && !names.includes(t.category) && names.includes(mapping[t.category]) ? {...t, category:mapping[t.category]} : t);
+  next.budget = {income, percents:{...percents}, since:cycleStartFor(today, state.paydayOverrides)};
+  return validateState(next, today);
 }

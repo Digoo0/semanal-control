@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f4f4f1"><meta name="description" content="Saiba quanto você pode gastar nesta semana e registre seus gastos e ganhos.">
+  <meta name="theme-color" content="#f4f4f1"><meta name="description" content="Saiba quanto você pode gastar em cada categoria e registre seus gastos e ganhos.">
   <title>Semana</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml"><link rel="stylesheet" href="./styles.css">
 </head>
@@ -10,7 +10,7 @@
   <section id="login-screen" class="login" aria-labelledby="login-heading">
     <div class="brand"><span class="brand-mark">s</span>semana</div>
     <h1 id="login-heading">Entrar</h1>
-    <p class="muted" id="login-subtitle">Quanto você pode gastar nesta semana.</p>
+    <p class="muted" id="login-subtitle">Quanto você pode gastar em cada categoria.</p>
     <form id="login-form">
       <label>E-mail<input name="email" type="email" autocomplete="username" inputmode="email" required maxlength="254"></label>
       <label>Senha<input name="password" type="password" autocomplete="current-password" minlength="6" required maxlength="128"></label>
@@ -27,12 +27,13 @@
       <div class="topbar-right"><span class="sync" title="Status"><i></i><span id="sync-label">Salvo</span></span><button class="icon-button" id="settings-button" aria-label="Ajustes"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button></div>
     </header>
 
+    <button class="setup-card" id="budget-strip" hidden><strong>Configure seu orçamento por categoria</strong><span>Informe sua renda e as porcentagens de cada categoria. Toque aqui.</span></button>
     <button class="setup-card" id="welcome-strip" hidden><strong>Comece pelo seu saldo atual</strong><span>Informe quanto você tem hoje e quando recebe. Toque aqui.</span></button>
 
     <section class="hero" aria-labelledby="hero-label">
-      <p class="hero-label" id="hero-label">Pode gastar esta semana</p>
-      <p class="hero-value" id="week-available">R$ 0,00</p>
-      <p class="hero-sub" id="week-range"></p>
+      <p class="hero-label" id="hero-label">Disponível nas categorias</p>
+      <p class="hero-value" id="available">R$ 0,00</p>
+      <p class="hero-sub" id="cycle-range"></p>
       <div class="hero-grid">
         <div><span>Saldo total</span><strong id="total-balance">R$ 0,00</strong></div>
         <div><span>Reservado</span><strong id="reserved-balance">R$ 0,00</strong></div>
@@ -45,9 +46,9 @@
       <button type="button" data-open-type="expense"><span>Gastos em <b class="current-month"></b></span><strong class="neg" id="month-expense">R$ 0,00</strong></button>
     </section>
 
-    <section class="block" aria-labelledby="weeks-title">
-      <h2 id="weeks-title">Próximas semanas</h2>
-      <ol id="weeks" class="weeks"></ol>
+    <section class="block" aria-labelledby="buckets-title" id="buckets-block" hidden>
+      <div class="block-head"><h2 id="buckets-title">Categorias</h2><span class="block-hint" id="buckets-note"></span></div>
+      <ol id="buckets" class="buckets"></ol>
     </section>
 
     <section class="block" aria-labelledby="recent-title">
@@ -140,7 +141,8 @@
     <label class="amount-field"><span class="sr-only">Valor</span><span class="currency" aria-hidden="true">R$</span><input name="amount" type="text" inputmode="numeric" placeholder="0,00" required maxlength="18" autocomplete="off" aria-label="Valor em reais"></label>
     <label>Descrição<input name="description" placeholder="Ex.: Mercado" maxlength="100" required autocomplete="off"></label>
     <div class="two"><label>Categoria<select name="category"></select></label><label>Data<input type="date" name="date" required></label></div>
-    <label class="switch" id="fixed-field"><input type="checkbox" name="fixed" role="switch"><span class="switch-text"><strong>Gasto fixo</strong><small>Aluguel, fatura… divide igualmente entre as semanas até o recebimento, em vez de sair só desta semana.</small></span><span class="switch-ui" aria-hidden="true"></span></label>
+    <label id="allocate-field">Destino do ganho<select name="allocate"></select></label>
+    <p class="hint" id="allocate-hint"></p>
     <p id="transaction-date-hint" class="hint"></p>
     <button class="button primary full" type="submit">Salvar</button>
     <button class="button danger full" type="button" id="delete-transaction" hidden>Excluir lançamento</button>
@@ -152,9 +154,10 @@
     <label>Saldo inicial (R$)<input name="balance" type="text" inputmode="decimal" required maxlength="16"></label>
     <p class="hint" id="balance-hint"></p>
     <label>Próximo recebimento<input type="date" name="payday" required></label>
-    <p class="hint">O que sobra é dividido igualmente entre as semanas até essa data.</p>
+    <p class="hint">O ciclo das categorias vai de um recebimento até a véspera do próximo.</p>
     <button class="button primary full" type="submit">Salvar ajustes</button>
     <p class="form-error" role="alert"></p>
+    <button class="settings-link" type="button" id="budget-button"><span><strong>Orçamento por categoria</strong><small id="budget-summary"></small></span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     <button class="settings-link" type="button" id="categories-button"><span><strong>Categorias</strong><small id="categories-summary"></small></span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     <div class="settings-more">
       <span class="muted small" id="account-label"></span>
@@ -162,6 +165,23 @@
       <button class="button full" type="button" id="logout-button">Sair da conta</button>
       <button class="button danger full" type="button" id="wipe-button">Apagar tudo e começar do zero</button>
     </div>
+  </form></dialog>
+
+  <dialog id="budget-dialog" class="sheet"><form id="budget-form">
+    <div class="sheet-head"><h2 id="budget-title">Orçamento por categoria</h2><button type="button" class="close" data-close aria-label="Fechar">×</button></div>
+    <p class="hint budget-intro" id="budget-intro"></p>
+    <label>Renda mensal (R$)<input name="income" type="text" inputmode="numeric" required maxlength="18" autocomplete="off"></label>
+    <p class="hint">Base dos limites a cada ciclo. Ganhos extras podem ser divididos pelas mesmas porcentagens.</p>
+    <p class="field-label">Porcentagem de cada categoria</p>
+    <ul class="budget-rows" id="budget-rows"></ul>
+    <p class="budget-total" id="budget-total" aria-live="polite"></p>
+    <div id="budget-mapping" hidden>
+      <p class="field-label">Categorias antigas</p>
+      <p class="hint">Seus lançamentos com estas categorias passam para as novas. Saldo, valores e datas não mudam. Um backup é baixado antes.</p>
+      <ul class="budget-rows" id="mapping-rows"></ul>
+    </div>
+    <button class="button primary full" type="submit" id="budget-submit">Salvar orçamento</button>
+    <p class="form-error" role="alert"></p>
   </form></dialog>
 
   <dialog id="categories-dialog" class="sheet"><div>

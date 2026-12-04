@@ -15,18 +15,23 @@ Requer Node.js 22 ou superior. Abra http://localhost:4173. No PowerShell com scr
 
 Há também um teste de interface opcional em `tests/browser-smoke.mjs`: requer o servidor local e uma instância isolada do Chrome com depuração na porta 9224. Ele usa e limpa o armazenamento dessa instância de teste; não o execute no seu perfil pessoal. O SDK real é inicializado sem sessão; login, recuperação de senha e gravações são simulados no teste, sem criar contas ou enviar e-mails reais.
 
+## Orçamento por categoria
+
+- Em Ajustes → Orçamento por categoria, você informa a **renda mensal** e a **porcentagem** de cada categoria de gasto (padrão: Custos fixos 30%, Conforto 20%, Metas 10%, Prazeres 20%, Investimentos 20%). A soma precisa dar 100%.
+- Cada **ciclo** vai de um recebimento até a véspera do próximo. A cada ciclo, cada categoria recebe sua porcentagem da renda mensal, mesmo antes de o salário ser lançado.
+- Gastos realizados no ciclo saem do limite da categoria; gastos agendados dentro do ciclo já aparecem como comprometidos.
+- **Sobras e excessos acumulam**: o que sobrou (ou passou) de uma categoria vai para o ciclo seguinte.
+- Ganhos têm um **destino**: "Dividir nas categorias" (padrão para ganhos fora da categoria Salário) aumenta o limite de cada categoria pelas porcentagens; "Tudo para X" vai inteiro para uma categoria; "Não distribuir" (padrão para Salário) não altera os limites, porque o salário já entra pela renda mensal.
+- Mudar a renda ou as porcentagens recalcula todos os ciclos desde o início do orçamento. Renomear ou excluir uma categoria leva junto a porcentagem e o destino dos ganhos.
+- Contas da versão semanal: no primeiro acesso, o app mostra o orçamento e sugere para onde vai cada categoria antiga (Casa e Alimentação → Custos fixos; Transporte, Saúde e Outros → Conforto; Lazer → Prazeres). Ao ativar, um backup JSON é baixado e só a categoria dos gastos muda; saldo, valores e datas ficam iguais. O orçamento começa no ciclo atual. O formato salvo continua `version: 1`, então as regras do Firestore não mudam.
+
 ## Como o saldo funciona
 
 - O menu separa Visão geral, Movimentações, Previsão e Configurações em telas próprias. Os endereços com `#overview`, `#transactions`, `#forecast` e `#settings` podem ser abertos diretamente, e os botões de voltar e avançar do navegador funcionam entre as telas.
 - O saldo inicial representa o dinheiro que você já tem ao começar, sem duplicar esse valor como uma entrada.
-- O saldo livre (saldo total menos as despesas agendadas que vencem antes do próximo recebimento) é dividido igualmente pelas semanas até essa data. Semanas começam na segunda-feira; a primeira e a última podem ser parciais e recebem uma parte igual.
-- Uma despesa realizada sem agendamento desconta da semana em que ocorreu. Uma entrada redistribui o saldo livre entre as semanas restantes.
 - Movimentações podem ser agendadas para até 10 anos no futuro. Despesas que vencem até a véspera do próximo recebimento ficam reservadas agora; as seguintes são reservadas quando começa o ciclo do vencimento. Na data do vencimento a conta reduz o saldo total e deixa de ser reservada, sem descontar novamente do limite semanal. Entradas futuras só aumentam o saldo quando chega sua data.
 - Quando as contas reservadas do ciclo superam o saldo total, o dinheiro livre fica em zero e o painel mostra quanto falta para cobri-las. Contas agendadas anteriormente recebem uma data de início da reserva quando o app atualizado é aberto.
-- Na segunda-feira seguinte, todo o saldo que restou é dividido novamente. O cálculo é reconstruído pelo histórico mesmo que você fique dias sem abrir a aplicação.
-- R$ 400 sem contas agendadas em quatro semanas → R$ 100 por semana. Gasto de R$ 50 → R$ 50 / R$ 100 / R$ 100 / R$ 100. Na semana seguinte → R$ 116,67 / R$ 116,67 / R$ 116,66. Se houver R$ 150 em contas futuras, ficam R$ 250 livres: R$ 62,50 por semana.
-- Centavos são inteiros; o excedente de arredondamento vai para as primeiras semanas.
-- O limite da semana pode ficar negativo. Um saldo total negativo não gera reservas positivas após redistribuir.
+- Centavos são inteiros; o excedente de arredondamento da divisão entre categorias vai para as primeiras da lista.
 - O recebimento previsto é o primeiro dia de segunda a sexta do mês. Feriados **não são consultados automaticamente**: ajuste a data em Configurações. No Brasil, 02/11/2026 é um exemplo de ajuste necessário; informe a data em que seu pagamento realmente cairá.
 - O recebimento previsto não cria uma entrada automática. Registre seu salário quando ele cair.
 - A área de previsão mostra as próximas oito semanas ou seis meses, a partir do saldo de hoje, somando apenas os lançamentos futuros agendados. Salários e outras movimentações não registradas não são estimados. Edições e exclusões recalculam o histórico e a previsão.

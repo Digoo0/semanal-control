@@ -1,4 +1,4 @@
-import {calculate, prepareReservations, dateKey, parseDate, addDays, nextPayday, newState, validateState, categoriesOf, sameCategory, DEFAULT_CATEGORIES, MAX_CATEGORIES, MAX_CATEGORY_LENGTH, MAX_CENTS, MAX_SCHEDULE_DAYS} from './budget.js';
+import {calculate, budgetStatus, applyBudget, unmappedCategories, prepareReservations, dateKey, parseDate, addDays, nextPayday, newState, validateState, categoriesOf, sameCategory, DEFAULT_CATEGORIES, DEFAULT_PERCENTS, DEFAULT_INCOME, LEGACY_MAPPING, MAX_CATEGORIES, MAX_CATEGORY_LENGTH, MAX_CENTS, MAX_SCHEDULE_DAYS} from './budget.js';
 
 const $ = selector => document.querySelector(selector);
 const money = cents => (cents / 100).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
@@ -56,14 +56,18 @@ async function commit(next) {
   } finally { busy = false; }
 }
 function render() {
-  const today = dateKey(), budget = calculate(state, today);
-  const [current, ...upcoming] = budget.periods;
-  const week = current || {amount:0, end:today};
-  $('#week-available').textContent = money(week.amount);
-  $('#week-available').classList.toggle('negative', week.amount < 0);
-  $('#hero-label').textContent = week.amount < 0 ? 'Passou do limite desta semana' : 'Pode gastar esta semana';
-  const left = daysBetween(today, week.end) + 1;
-  $('#week-range').textContent = `Até ${parseDate(week.end).toLocaleDateString('pt-BR', {weekday:'long'})}, ${shortDate(week.end)} · ${left === 1 ? 'último dia' : `${left} dias`}`;
+  const today = dateKey(), budget = calculate(state, today), plan = budgetStatus(state, today);
+  const available = plan ? plan.available : budget.available;
+  $('#available').textContent = money(available);
+  $('#available').classList.toggle('negative', available < 0);
+  $('#hero-label').textContent = !plan ? 'Saldo livre' : available < 0 ? 'Passou do orçamento' : 'Disponível nas categorias';
+  $('#cycle-range').textContent = plan ? `Ciclo de ${shortDate(plan.start)} a ${shortDate(plan.end)}` : '';
+  $('#budget-strip').hidden = Boolean(state.budget);
+  $('#buckets-block').hidden = !plan;
+  if (plan) {
+    $('#buckets-note').textContent = plan.totalPercent !== 10000 ? `Soma das porcentagens: ${formatPercent(plan.totalPercent)}` : '';
+    $('#buckets').innerHTML = plan.rows.map(bucketHtml).join('');
+  }
   $('#total-balance').textContent = money(budget.total);
   $('#reserved-balance').textContent = money(budget.reserved);
   const toPayday = daysBetween(today, budget.payday);
@@ -76,14 +80,25 @@ function render() {
   $('#month-income').textContent = money(budget.income);
   $('#month-expense').textContent = money(budget.expense);
   $('#welcome-strip').hidden = state.initialized;
-  $('#weeks').closest('.block').hidden = upcoming.length === 0;
-  $('#weeks').innerHTML = upcoming.map(period => {
-    const planned = state.transactions.filter(t => t.date > today && t.date >= period.start && t.date <= period.end).length;
-    return `<li><span class="w-name">${escapeHtml(shortDate(period.start))} – ${escapeHtml(shortDate(period.end))}${planned ? `<span class="w-tag">${planned} agendado${planned === 1 ? '' : 's'}</span>` : ''}</span><span class="w-amount ${period.amount < 0 ? 'negative' : ''}">${escapeHtml(money(period.amount))}</span></li>`;
-  }).join('');
   setStatus(cloud ? 'Salvo' : 'Desconectado');
   $('#account-label').textContent = cloud ? `Conectado como ${cloud.email}` : '';
   renderTransactions();
+}
+const formatPercent = points => `${(points / 100).toLocaleString('pt-BR', {maximumFractionDigits:2})}%`;
+const signed = cents => `${cents > 0 ? '+' : '−'} ${money(Math.abs(cents))}`;
+function bucketHtml(r) {
+  const used = r.spent + r.scheduled, over = r.remaining < 0, covered = r.over > 0 && !over;
+  const width = r.limit > 0 ? Math.min(100, used / r.limit * 100) : used > 0 ? 100 : 0;
+  const details = [`Gasto ${money(r.spent)} de ${money(r.limit)}`];
+  if (r.scheduled) details.push(`${money(r.scheduled)} agendado`);
+  if (r.carried) details.push(`${signed(r.carried)} de ciclos anteriores`);
+  if (r.extra) details.push(`+ ${money(r.extra)} de extras`);
+  if (r.over && r.shared) details.push(`passou ${money(r.over)}, ${r.shared >= r.over ? 'coberto' : `${money(r.shared)} coberto`} pelas outras categorias`);
+  else if (r.shared < 0) details.push(`− ${money(-r.shared)} para cobrir excessos de outras`);
+  const tag = r.planned ? formatPercent(r.percent) : 'sem orçamento';
+  return `<li><button type="button" class="bucket${over ? ' over' : covered ? ' covered' : ''}" data-bucket="${escapeHtml(r.name)}" aria-label="${escapeHtml(`${r.name}: ${over ? `passou ${money(-r.remaining)}` : `restam ${money(r.remaining)}`}. ${details.join(', ')}. Ver lançamentos`)}">`
+    + `<span class="b-head"><span class="b-name">${escapeHtml(r.name)}<span class="b-tag">${escapeHtml(tag)}</span></span><span class="b-left"><small>${over ? 'passou' : 'restam'}</small>${escapeHtml(money(Math.abs(r.remaining)))}</span></span>`
+    + `<span class="b-bar"><i style="width:${width.toFixed(1)}%"></i></span><span class="b-meta">${escapeHtml(details.join(' · '))}</span></button></li>`;
 }
 const RECENT_COUNT = 3;
 const normalize = text => text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -503,7 +518,9 @@ function resetHistoryFilters() {
 function openDialog(id) { const dialog = $(id); dialog.querySelectorAll('.form-error').forEach(el => el.textContent = ''); dialog.showModal(); }
 function updateTransactionTitle() {
   const form = $('#transaction-form');
-  $('#fixed-field').hidden = form.elements.type.value !== 'expense';
+  const showAllocate = form.elements.type.value === 'income' && Boolean(state.budget);
+  $('#allocate-field').hidden = !showAllocate;
+  $('#allocate-hint').textContent = showAllocate ? allocateHint(form.elements.allocate.value) : '';
   $('#transaction-title').textContent = form.elements.id.value ? 'Editar lançamento' : form.elements.type.value === 'income' ? 'Novo ganho' : 'Novo gasto';
 }
 function transactionDialog(id, type) {
@@ -517,12 +534,28 @@ function transactionDialog(id, type) {
     form.elements.amount.value = formatCents(transaction.amount);
   }
   fillCategoryOptions(form.elements.type.value, transaction?.category);
-  form.elements.fixed.checked = Boolean(transaction?.fixed);
+  allocateTouched = Boolean(transaction);
+  fillAllocateOptions(transaction ? transaction.allocate ?? 'none' : defaultAllocate(form.elements.category.value));
   $('#delete-transaction').hidden = !transaction;
   updateTransactionTitle();
   updateDateHint(form.elements.date.value);
   openDialog('#transaction-dialog');
   form.elements.amount.focus();
+}
+// Destino de um ganho: o salário já está na renda fixa; extras são divididos pelas porcentagens ou vão para uma categoria.
+let allocateTouched = false;
+const defaultAllocate = category => category === 'Salário' ? 'none' : 'split';
+function fillAllocateOptions(value) {
+  const select = $('#transaction-form').elements.allocate, names = categoriesOf(state).expense;
+  const options = [['split', 'Dividir nas categorias (pelas %)'], ...names.map(name => [name, `Tudo para ${name}`]), ['none', 'Não distribuir']];
+  if (value && !options.some(([key]) => key === value)) options.splice(options.length - 1, 0, [value, `Tudo para ${value}`]);
+  select.innerHTML = options.map(([key, label]) => `<option value="${escapeHtml(key)}">${escapeHtml(label)}</option>`).join('');
+  select.value = value || 'split';
+}
+function allocateHint(value) {
+  if (value === 'none') return 'Não altera os limites. Use para o salário, que já entra pela renda mensal do orçamento.';
+  if (value === 'split') return 'Aumenta o limite de cada categoria conforme as porcentagens.';
+  return `Aumenta só o limite de ${value}.`;
 }
 function updateDateHint(date) {
   $('#transaction-date-hint').textContent = date > dateKey()
@@ -541,6 +574,7 @@ function fillSettings() {
   const next = parseDate(nextPayday(dateKey()));
   form.elements.payday.max = dateKey(new Date(next.getFullYear(), next.getMonth() + 1, 0, 12));
   $('#categories-summary').textContent = categoriesSummary();
+  $('#budget-summary').textContent = state.budget ? `Renda ${money(state.budget.income)} · ${plural(Object.keys(state.budget.percents).length, 'categoria', 'categorias')}` : 'Ainda não configurado';
   $('#balance-hint').textContent = `Quanto você tinha em ${parseDate(state.startedOn).toLocaleDateString('pt-BR')}. Mudar recalcula tudo.`;
 }
 function openSettings() { fillSettings(); openDialog('#settings-dialog'); }
@@ -574,6 +608,7 @@ async function activateCloud(adapter) {
   $('#overview').hidden = false;
   document.body.dataset.auth = 'authenticated';
   document.title = 'Semana';
+  if (!state.budget && !document.querySelector('dialog[open]')) openBudget();
 }
 function showLogin() {
   unsubscribeAuth?.(); unsubscribeAuth = undefined;
@@ -671,10 +706,13 @@ window.addEventListener('hashchange', showView);
 $('#transaction-form').elements.amount.addEventListener('input', event => maskMoneyInput(event.target));
 $('#transaction-form').elements.date.addEventListener('input', event => updateDateHint(event.target.value));
 $('#transaction-form').addEventListener('change', event => {
-  if (event.target.name !== 'type') return;
   const form = event.currentTarget;
+  if (event.target.name === 'allocate') { allocateTouched = true; updateTransactionTitle(); return; }
+  if (event.target.name === 'category') { if (!allocateTouched) form.elements.allocate.value = defaultAllocate(form.elements.category.value); updateTransactionTitle(); return; }
+  if (event.target.name !== 'type') return;
   const original = state.transactions.find(t => t.id === form.elements.id.value);
   fillCategoryOptions(form.elements.type.value, original?.type === form.elements.type.value ? original.category : undefined);
+  if (!allocateTouched) form.elements.allocate.value = defaultAllocate(form.elements.category.value);
   updateTransactionTitle(); updateDateHint(form.elements.date.value);
 });
 $('#transaction-form').onsubmit = async event => {
@@ -685,14 +723,18 @@ $('#transaction-form').onsubmit = async event => {
     if (entry.date < state.startedOn || entry.date > addDays(dateKey(), MAX_SCHEDULE_DAYS)) throw new Error('A data deve estar entre o início do histórico e os próximos 10 anos.');
     const next = structuredClone(state), existing = next.transactions.findIndex(t => t.id === id);
     const previous = existing >= 0 ? next.transactions[existing] : null;
-    if (entry.type === 'expense') {
-      if (data.get('fixed')) entry.fixed = true;
+    if (entry.type === 'income') {
+      const allocate = state.budget ? data.get('allocate') : previous?.allocate;
+      if (allocate && allocate !== 'none') entry.allocate = allocate;
+    } else {
+      // "Gasto fixo" era da divisão por semanas; lançamentos antigos mantêm a marcação.
+      if (previous?.fixed) entry.fixed = true;
       if (previous?.reservedFrom && previous.reservedFrom < entry.date) entry.reservedFrom = previous.reservedFrom;
       else if (entry.date > dateKey()) entry.reservedFrom = dateKey();
     }
     if (existing >= 0) next.transactions[existing] = entry; else next.transactions.push(entry);
     next.initialized = true;
-    await commit(next); $('#transaction-dialog').close(); toast(entry.type === 'income' ? 'Ganho salvo.' : entry.fixed ? 'Gasto fixo salvo e dividido entre as semanas.' : 'Gasto salvo.');
+    await commit(next); $('#transaction-dialog').close(); toast(entry.type === 'expense' ? 'Gasto salvo.' : !entry.allocate ? 'Ganho salvo.' : entry.allocate === 'split' ? 'Ganho salvo e dividido entre as categorias.' : `Ganho salvo em ${entry.allocate}.`);
   } catch (error) { form.querySelector('.form-error').textContent = error.message; }
   finally { button.disabled = false; }
 };
@@ -714,7 +756,7 @@ $('#settings-form').onsubmit = async event => {
     const balance = parseMoney(form.elements.balance.value, true), payday = form.elements.payday.value;
     parseDate(payday);
     if (payday <= dateKey() || payday > form.elements.payday.max) throw new Error('Escolha uma data futura até o final do mês de recebimento.');
-    if (state.initialized && balance !== state.initialBalance && !await askConfirmation('Alterar saldo inicial?', 'O saldo e todas as semanas serão recalculados desde o início.')) return;
+    if (state.initialized && balance !== state.initialBalance && !await askConfirmation('Alterar saldo inicial?', 'O saldo será recalculado desde o início.')) return;
     const next = structuredClone(state); next.initialBalance = balance; next.initialized = true;
     for (const [month, date] of Object.entries(next.paydayOverrides)) if (date > dateKey()) delete next.paydayOverrides[month];
     next.paydayOverrides[payday.slice(0, 7)] = payday;
@@ -757,10 +799,22 @@ function cleanCategoryName(value) {
   return name;
 }
 // Salva uma nova lista de categorias (e, se preciso, lançamentos ajustados).
-async function saveCategories(type, list, mapTransactions) {
+// `moved` leva a porcentagem e o destino dos ganhos de uma categoria de gasto renomeada ou excluída.
+async function saveCategories(type, list, mapTransactions, moved = {}) {
   const next = structuredClone(state);
   next.categories = categoriesOf(state); next.categories[type] = list;
   if (mapTransactions) next.transactions = next.transactions.map(mapTransactions);
+  if (type === 'expense') {
+    next.transactions = next.transactions.map(t => t.allocate && moved[t.allocate] ? {...t, allocate:moved[t.allocate]} : t);
+    if (next.budget) {
+      const percents = {};
+      for (const [name, value] of Object.entries(next.budget.percents)) {
+        const target = moved[name] ?? name;
+        if (list.includes(target)) percents[target] = (percents[target] || 0) + value;
+      }
+      next.budget.percents = percents;
+    }
+  }
   await commit(next);
   $('#cat-error').textContent = '';
   renderCategoryManager();
@@ -808,7 +862,7 @@ $('#category-edit-form').onsubmit = async event => {
     if (name === original) { $('#category-edit-dialog').close(); return; }
     if (list.some(other => other !== original && sameCategory(other, name))) throw new Error(`Já existe a categoria “${name}”.`);
     const type = catType;
-    await saveCategories(type, list.map(other => other === original ? name : other), t => t.type === type && t.category === original ? {...t, category:name} : t);
+    await saveCategories(type, list.map(other => other === original ? name : other), t => t.type === type && t.category === original ? {...t, category:name} : t, {[original]:name});
     if (hist.categories.delete(original)) hist.categories.add(name);
     $('#category-edit-dialog').close(); toast('Categoria renomeada.');
   } catch (error) { form.querySelector('.form-error').textContent = error.message; }
@@ -816,18 +870,102 @@ $('#category-edit-form').onsubmit = async event => {
 $('#cat-delete').onclick = async () => {
   const form = $('#category-edit-form'), name = form.elements.original.value, type = catType;
   const used = usageOf(type, name), moveTo = form.elements.moveTo.value;
-  const message = used ? `${plural(used, 'lançamento será movido', 'lançamentos serão movidos')} para “${moveTo}”.` : 'Ela deixará de aparecer nas opções.';
+  const percent = type === 'expense' ? state.budget?.percents[name] : 0;
+  const message = (used ? `${plural(used, 'lançamento será movido', 'lançamentos serão movidos')} para “${moveTo}”.` : 'Ela deixará de aparecer nas opções.') + (percent ? ` Os ${formatPercent(percent)} do orçamento passam para “${moveTo}”.` : '');
   if (!await askConfirmation(`Excluir “${name}”?`, message)) return;
   try {
-    await saveCategories(type, categoriesOf(state)[type].filter(other => other !== name), t => t.type === type && t.category === name ? {...t, category:moveTo} : t);
+    await saveCategories(type, categoriesOf(state)[type].filter(other => other !== name), t => t.type === type && t.category === name ? {...t, category:moveTo} : t, {[name]:moveTo});
     hist.categories.delete(name);
     $('#category-edit-dialog').close(); toast('Categoria excluída.');
   } catch (error) { form.querySelector('.form-error').textContent = error.message; }
 };
 $('#cat-restore').onclick = async () => {
-  if (!await askConfirmation('Restaurar categorias padrão?', `As categorias de ${typeWord(catType)} voltam a ser: ${DEFAULT_CATEGORIES[catType].join(', ')}. Os lançamentos não são alterados.`)) return;
-  try { await saveCategories(catType, [...DEFAULT_CATEGORIES[catType]]); toast('Categorias restauradas.'); }
+  const resetsBudget = catType === 'expense' && state.budget;
+  if (!await askConfirmation('Restaurar categorias padrão?', `As categorias de ${typeWord(catType)} voltam a ser: ${DEFAULT_CATEGORIES[catType].join(', ')}.${resetsBudget ? ' As porcentagens do orçamento também voltam ao padrão.' : ''} Os lançamentos não são alterados.`)) return;
+  try {
+    await saveCategories(catType, [...DEFAULT_CATEGORIES[catType]]);
+    if (resetsBudget) { const next = structuredClone(state); next.budget.percents = {...DEFAULT_PERCENTS}; await commit(next); }
+    toast('Categorias restauradas.');
+  }
   catch (error) { $('#cat-error').textContent = error.message; }
+};
+// Orçamento por categoria: renda mensal e porcentagens. Na primeira vez, também leva as categorias antigas para as novas.
+function parsePercent(text) {
+  const value = text.trim().replace('%', '').trim() || '0';
+  if (!/^\d{1,3}(?:[.,]\d{1,2})?$/.test(value)) throw new Error('Use porcentagens como 30 ou 12,5.');
+  const points = Math.round(Number(value.replace(',', '.')) * 100);
+  if (points > 10000) throw new Error('Cada porcentagem vai até 100%.');
+  return points;
+}
+const percentInput = points => (points / 100).toLocaleString('pt-BR', {maximumFractionDigits:2, useGrouping:false});
+function readBudgetForm() {
+  const form = $('#budget-form'), percents = {};
+  form.querySelectorAll('[data-percent]').forEach(input => { percents[input.dataset.percent] = parsePercent(input.value); });
+  const mapping = {};
+  form.querySelectorAll('[data-map]').forEach(select => { mapping[select.dataset.map] = select.value; });
+  return {income:parseMoney(form.elements.income.value, true), percents, mapping};
+}
+function updateBudgetTotal() {
+  const form = $('#budget-form');
+  let income = 0, total = 0, valid = true;
+  try { income = parseMoney(form.elements.income.value, true); } catch { valid = false; }
+  form.querySelectorAll('[data-percent]').forEach(input => {
+    let points = 0;
+    try { points = parsePercent(input.value); } catch { valid = false; }
+    total += points;
+    form.querySelector(`[data-amount-for="${CSS.escape(input.dataset.percent)}"]`).textContent = valid ? money(Math.floor(income * points / 10000)) : '';
+  });
+  $('#budget-total').textContent = `Total: ${formatPercent(total)}${total === 10000 ? '' : ` · ${total < 10000 ? 'faltam' : 'sobram'} ${formatPercent(Math.abs(10000 - total))}`}`;
+  $('#budget-total').classList.toggle('off', total !== 10000);
+}
+function openBudget() {
+  const form = $('#budget-form'), activating = !state.budget;
+  const names = activating ? [...DEFAULT_CATEGORIES.expense] : categoriesOf(state).expense;
+  const percents = activating ? DEFAULT_PERCENTS : state.budget.percents;
+  form.elements.income.value = formatCents(activating ? DEFAULT_INCOME : state.budget.income);
+  $('#budget-title').textContent = activating ? 'Gastos por categoria' : 'Orçamento por categoria';
+  $('#budget-intro').textContent = activating
+    ? 'O app agora controla seus gastos por categoria, em vez de dividir o dinheiro por semana. Confira os valores e ative.'
+    : 'Mudar a renda ou as porcentagens recalcula todos os ciclos desde o início do orçamento.';
+  $('#budget-rows').innerHTML = names.map(name => `<li><label class="budget-row"><span class="br-name">${escapeHtml(name)}<small data-amount-for="${escapeHtml(name)}"></small></span><span class="pct-input"><input data-percent="${escapeHtml(name)}" type="text" inputmode="decimal" maxlength="6" autocomplete="off" value="${percentInput(percents[name] || 0)}" aria-label="Porcentagem de ${escapeHtml(name)}"><b aria-hidden="true">%</b></span></label></li>`).join('');
+  const legacy = activating ? unmappedCategories(state) : [];
+  $('#budget-mapping').hidden = !legacy.length;
+  $('#mapping-rows').innerHTML = legacy.map(old => {
+    const target = LEGACY_MAPPING[old] ?? 'Conforto', used = state.transactions.filter(t => t.type === 'expense' && t.category === old).length;
+    return `<li><label class="budget-row"><span class="br-name">${escapeHtml(old)}<small>${escapeHtml(plural(used, 'lançamento', 'lançamentos'))}</small></span><select data-map="${escapeHtml(old)}" aria-label="Nova categoria para ${escapeHtml(old)}">${names.map(name => `<option${name === target ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select></label></li>`;
+  }).join('');
+  $('#budget-submit').textContent = activating ? 'Ativar orçamento por categoria' : 'Salvar orçamento';
+  updateBudgetTotal();
+  openDialog('#budget-dialog');
+}
+$('#budget-form').addEventListener('input', event => {
+  if (event.target.name === 'income') maskMoneyInput(event.target);
+  updateBudgetTotal();
+});
+$('#budget-form').onsubmit = async event => {
+  event.preventDefault(); const form = event.currentTarget, button = $('#budget-submit'); button.disabled = true;
+  try {
+    const plan = readBudgetForm(), total = Object.values(plan.percents).reduce((sum, value) => sum + value, 0);
+    if (!plan.income) throw new Error('Informe sua renda mensal.');
+    if (total !== 10000) throw new Error(`A soma das porcentagens precisa dar 100% (está em ${formatPercent(total)}).`);
+    if (state.budget) {
+      const next = structuredClone(state); next.budget.income = plan.income; next.budget.percents = plan.percents;
+      await commit(next); $('#budget-dialog').close(); toast('Orçamento salvo.');
+    } else {
+      const next = applyBudget(state, plan);
+      if (state.transactions.length) download(state, `semana-antes-do-orcamento-${dateKey()}.json`);
+      await commit(next); hist.categories.clear();
+      $('#budget-dialog').close(); fillSettings(); toast('Orçamento por categoria ativado.');
+    }
+  } catch (error) { form.querySelector('.form-error').textContent = error.message; }
+  finally { button.disabled = false; }
+};
+$('#budget-button').onclick = openBudget;
+$('#budget-strip').onclick = openBudget;
+$('#buckets').onclick = event => {
+  const bucket = event.target.closest('[data-bucket]'); if (!bucket) return;
+  const {start, end} = budgetStatus(state, dateKey());
+  openHistory(() => { Object.assign(hist, {mode:'custom', from:start, to:end, type:'expense', categories:new Set([bucket.dataset.bucket])}); });
 };
 $('#wipe-button').onclick = async () => {
   if (!await askConfirmation('Apagar tudo?', 'Todos os lançamentos, o saldo inicial e as datas de recebimento serão apagados. Um backup dos dados atuais será baixado antes.')) return;
